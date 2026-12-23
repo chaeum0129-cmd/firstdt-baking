@@ -45,6 +45,9 @@ button:active{transform:scale(.98)}
 .picker-item:last-child{border-bottom:none}
 .picker-item:hover{background:#f5f4f0}
 .picker-item.selected{background:#f0efeb;font-weight:500}
+.cat-chips{display:flex;flex-wrap:wrap;gap:6px}
+.cat-chip{padding:6px 12px;border:1px solid #d5d4d0;border-radius:16px;background:#fff;color:#444;font-size:13px;cursor:pointer}
+.cat-chip.on{background:#1a1a18;border-color:#1a1a18;color:#fff}
 .ing-group{border:1px solid #e5e4e0;border-radius:10px;margin-bottom:10px;overflow:hidden}
 .ing-group-header{background:#f5f4f0;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .ing-group-body{padding:8px 12px}
@@ -242,10 +245,8 @@ button:active{transform:scale(.98)}
     <label>레시피명</label>
     <input type="text" id="r-name" placeholder="예: 마들렌" style="margin-bottom:10px">
     <label>카테고리</label>
-    <select id="r-cat" style="margin-bottom:12px">
-      <option>제과기능사</option><option>제빵기능사</option><option>홈베이커리</option>
-      <option>채식베이커리</option><option>디저트</option><option>기타</option>
-    </select>
+    <div id="r-cat-chips" class="cat-chips"></div>
+    <div style="font-size:12px;color:#888;margin:5px 0 12px">여러 개 선택할 수 있어요. 먼저 선택한 카테고리가 대표 카테고리입니다.</div>
     <label>제품 사진 URL</label>
     <div class="gdrive-tip">📌 구글 드라이브: 사진 업로드 → 우클릭 → 공유 → 링크 복사</div>
     <input type="text" id="r-photo" placeholder="https://drive.google.com/..." oninput="previewPhoto()" style="margin-bottom:8px">
@@ -435,8 +436,37 @@ function showToast(msg) {
   t.textContent = msg; t.classList.add('show');
   setTimeout(function(){ t.classList.remove('show'); }, 2200);
 }
-function catBadge(c) {
-  return '<span class="badge ' + (CAT_CLS[c]||'b-teal') + '">' + c + '</span>';
+// 카테고리 여러 개는 cat 값 하나에 '제과기능사|디저트' 형태로 저장 (첫 번째가 대표)
+var CAT_SEP = '|';
+function getCats(cat) {
+  return String(cat||'').split(CAT_SEP).map(function(c){ return c.trim(); }).filter(function(c, i, a){ return c && a.indexOf(c) === i; });
+}
+function hasCat(r, c) { return getCats(r.cat).indexOf(c) >= 0; }
+// 견적서 묶음용: 필터한 카테고리가 있으면 그것, 없으면 대표 카테고리 (중복 합산 방지)
+function groupCat(r, fc) { return fc && hasCat(r, fc) ? fc : (getCats(r.cat)[0] || '기타'); }
+function catBadge(cat, style) {
+  return getCats(cat).map(function(c) {
+    return '<span class="badge ' + (CAT_CLS[c]||'b-teal') + '"' + (style ? ' style="' + style + '"' : '') + '>' + c + '</span>';
+  }).join(' ');
+}
+var tempCats = [];
+function renderCatChips() {
+  var el = document.getElementById('r-cat-chips');
+  el.innerHTML = '';
+  CATS.concat(tempCats.filter(function(c){ return CATS.indexOf(c) < 0; })).forEach(function(c) {
+    var on = tempCats.indexOf(c) >= 0;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cat-chip' + (on ? ' on' : '');
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.textContent = c + (tempCats.length > 1 && tempCats[0] === c ? ' (대표)' : '');
+    b.addEventListener('click', function() {
+      var i = tempCats.indexOf(c);
+      if (i >= 0) tempCats.splice(i, 1); else tempCats.push(c);
+      renderCatChips();
+    });
+    el.appendChild(b);
+  });
 }
 function convertDriveUrl(url) {
   if (!url) return '';
@@ -475,9 +505,6 @@ function refreshCatSelects(){
   // 레시피 필터 셀렉트
   var rfc=document.getElementById('recipe-filter-cat');
   if(rfc){rfc.innerHTML='<option value="">전체 카테고리</option>'+CATS.map(function(c){return '<option>'+c+'</option>';}).join('');}
-  // 레시피 등록 카테고리
-  var rc=document.getElementById('r-cat');
-  if(rc){var cur=rc.value;rc.innerHTML=CATS.map(function(c){return '<option>'+c+'</option>';}).join('');if(CATS.indexOf(cur)>=0)rc.value=cur;}
   // 수업계획 카테고리 필터
   var pc=document.getElementById('plan-cat-filter');
   if(pc){pc.innerHTML='<option value="">전체</option>'+CATS.map(function(c){return '<option>'+c+'</option>';}).join('');}
@@ -515,6 +542,7 @@ function renderCatEditor(){
 function addCat(){
   var val=document.getElementById('new-cat-input').value.trim();
   if(!val){showToast('카테고리명을 입력해 주세요');return;}
+  if(val.indexOf(CAT_SEP)>=0){showToast('카테고리명에 | 기호는 쓸 수 없어요');return;}
   if(CATS.indexOf(val)>=0){showToast('이미 있는 카테고리예요');return;}
   CATS.push(val);saveCats();refreshCatSelects();renderCatEditor();
   document.getElementById('new-cat-input').value='';
@@ -547,7 +575,7 @@ function renderPlanPicker() {
   var q = (document.getElementById('plan-search').value || '').toLowerCase();
   var fc = document.getElementById('plan-cat-filter').value;
   var filtered = recipes.filter(function(r) {
-    return (!q || r.name.toLowerCase().includes(q)) && (!fc || r.cat === fc);
+    return (!q || r.name.toLowerCase().includes(q)) && (!fc || hasCat(r, fc));
   });
   var el = document.getElementById('plan-picker-list');
   if (!filtered.length) {
@@ -860,7 +888,7 @@ function renderStepEditor() {
 function renderRecipes() {
   var q = (document.getElementById('recipe-search').value || '').toLowerCase();
   var fc = document.getElementById('recipe-filter-cat').value;
-  var list = recipes.filter(function(r){ return (!q||r.name.toLowerCase().includes(q)) && (!fc||r.cat===fc); });
+  var list = recipes.filter(function(r){ return (!q||r.name.toLowerCase().includes(q)) && (!fc||hasCat(r,fc)); });
   var el = document.getElementById('recipe-list');
   if (!list.length) { el.innerHTML = '<div class="empty"><div style="font-size:32px;margin-bottom:8px">📖</div>레시피가 없습니다</div>'; return; }
   el.innerHTML = '';
@@ -895,9 +923,11 @@ function renderRecipes() {
     b1.addEventListener('click', (function(rec){ return function(){ showDetail(rec); }; })(r));
     var b2 = document.createElement('button'); b2.className = 'btn-sm'; b2.textContent = '수정';
     b2.addEventListener('click', (function(rec){ return function(){ checkPw(function(){ openRecipeModal(rec); }); }; })(r));
+    var bc = document.createElement('button'); bc.className = 'btn-sm'; bc.textContent = '복사';
+    bc.addEventListener('click', (function(rec){ return function(){ checkPw(function(){ openRecipeModal(rec, true); }); }; })(r));
     var b3 = document.createElement('button'); b3.className = 'btn-sm btn-danger'; b3.textContent = '삭제';
     b3.addEventListener('click', (function(rid){ return function(){ deleteRecipe(rid); }; })(r.id));
-    btnDiv.appendChild(b1); btnDiv.appendChild(b2); btnDiv.appendChild(b3);
+    btnDiv.appendChild(b1); btnDiv.appendChild(b2); btnDiv.appendChild(bc); btnDiv.appendChild(b3);
   });
 }
 
@@ -1007,17 +1037,21 @@ function openPrintWin(html) {
 function printRecipe() { if (printingRecipe) openPrintWin(buildPage(printingRecipe)); }
 function printAllRecipes() {
   var fc = document.getElementById('recipe-filter-cat').value;
-  var list = fc ? recipes.filter(function(r){ return r.cat === fc; }) : recipes;
+  var list = fc ? recipes.filter(function(r){ return hasCat(r, fc); }) : recipes;
   if (!list.length) { showToast('레시피가 없습니다'); return; }
   openPrintWin(list.map(function(r, i){ return '<div style="page-break-after:' + (i<list.length-1?'always':'auto') + '">' + buildPage(r) + '</div>'; }).join(''));
 }
 
 // ── 레시피 등록/수정 ──
-function openRecipeModal(r) {
-  editingId = r ? r.id : null;
-  document.getElementById('modal-title').textContent = r ? '레시피 수정' : '레시피 등록';
+// isCopy: 내용은 채우되 새 레시피로 저장 (원본은 그대로)
+function openRecipeModal(r, isCopy) {
+  editingId = r && !isCopy ? r.id : null;
+  document.getElementById('modal-title').textContent = isCopy ? '레시피 복사 - 새 카테고리를 선택하세요' : (r ? '레시피 수정' : '레시피 등록');
   document.getElementById('r-name').value = r ? r.name : '';
-  document.getElementById('r-cat').value = r ? r.cat : '제과기능사';
+  if (isCopy) tempCats = [];
+  else if (r) tempCats = getCats(r.cat);
+  else tempCats = CATS.indexOf('제과기능사') >= 0 ? ['제과기능사'] : [];
+  renderCatChips();
   document.getElementById('r-photo').value = r ? (r.photo||'') : '';
   document.getElementById('r-photo-preview').style.display = 'none';
   if (r && r.photo) { document.getElementById('r-photo-preview').src = convertDriveUrl(r.photo); document.getElementById('r-photo-preview').style.display = 'block'; }
@@ -1046,6 +1080,7 @@ async function deleteRecipe(id) {
 async function saveRecipe() {
   var name = document.getElementById('r-name').value.trim();
   if (!name) { showToast('레시피명을 입력해 주세요'); return; }
+  if (!tempCats.length) { showToast('카테고리를 1개 이상 선택해 주세요'); return; }
   var validGroups = tempIngGroups.map(function(g){
     return {groupName:g.groupName, ings:g.ings.filter(function(i){ return i.name.trim(); })};
   }).filter(function(g){ return g.ings.length; });
@@ -1055,7 +1090,7 @@ async function saveRecipe() {
   }).filter(function(g){ return g.steps.length; });
   var validBake = tempBakeSteps.filter(function(s){ return s.topTemp||s.bottomTemp||s.bakeTime; });
   var res = await api('saveRecipe', {recipe: {
-    id: editingId||null, name: name, cat: document.getElementById('r-cat').value,
+    id: editingId||null, name: name, cat: tempCats.join(CAT_SEP),
     photo: document.getElementById('r-photo').value.trim(),
     bakeSteps: validBake,
     topTemp: validBake[0] ? validBake[0].topTemp||'' : '',
@@ -1352,7 +1387,7 @@ function openCostPrintModal() {
     catSel.innerHTML = '<option value="">전체 카테고리</option>' + CATS.map(function(c){ return '<option>'+c+'</option>'; }).join('');
   }
   var fc = catSel ? catSel.value : '';
-  var list = fc ? recipes.filter(function(r){ return r.cat===fc; }) : recipes;
+  var list = fc ? recipes.filter(function(r){ return hasCat(r,fc); }) : recipes;
 
   // 카테고리 선택
   var catSel = document.getElementById('cost-cat-filter');
@@ -1626,14 +1661,14 @@ function closeSumModal() { document.getElementById('sum-modal').classList.remove
 
 function renderSumRecipeList() {
   var fc = document.getElementById('sum-cat').value;
-  var list = fc ? recipes.filter(function(r){ return r.cat===fc; }) : recipes;
+  var list = fc ? recipes.filter(function(r){ return hasCat(r,fc); }) : recipes;
   var el = document.getElementById('sum-recipe-list');
   if (!list.length) { el.innerHTML = '<div style="text-align:center;color:#aaa;padding:1rem;font-size:13px">레시피가 없습니다</div>'; return; }
   el.innerHTML = list.map(function(r) {
     return '<label style="display:flex;align-items:center;gap:8px;padding:6px 4px;cursor:pointer;font-size:13px">' +
       '<input type="checkbox" checked class="sum-chk" value="' + r.id + '" style="width:auto"> ' +
       '<span>' + r.name + '</span>' +
-      '<span class="badge ' + (CAT_CLS[r.cat]||'b-teal') + '" style="font-size:10px">' + r.cat + '</span>' +
+      catBadge(r.cat, 'font-size:10px') +
       '</label>';
   }).join('');
 }
@@ -1698,9 +1733,11 @@ function printSumSheet() {
   var selectedRecipes = recipes.filter(function(r){ return checkedIds.indexOf(String(r.id)) >= 0; });
 
   var catMap = {}, catOrder = [];
+  var fc = document.getElementById('sum-cat').value;
   selectedRecipes.forEach(function(r) {
-    if (!catMap[r.cat]) { catMap[r.cat] = []; catOrder.push(r.cat); }
-    catMap[r.cat].push(r);
+    var gc = groupCat(r, fc);
+    if (!catMap[gc]) { catMap[gc] = []; catOrder.push(gc); }
+    catMap[gc].push(r);
   });
 
   function fmtQty(qty, unit) {
@@ -1842,9 +1879,11 @@ function downloadSumExcel() {
   var selectedRecipes = recipes.filter(function(r){ return checkedIds.indexOf(String(r.id)) >= 0; });
 
   var catMap = {}, catOrder = [];
+  var fc = document.getElementById('sum-cat').value;
   selectedRecipes.forEach(function(r) {
-    if (!catMap[r.cat]) { catMap[r.cat] = []; catOrder.push(r.cat); }
-    catMap[r.cat].push(r);
+    var gc = groupCat(r, fc);
+    if (!catMap[gc]) { catMap[gc] = []; catOrder.push(gc); }
+    catMap[gc].push(r);
   });
 
   function fmtQty(qty, unit) {
